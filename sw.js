@@ -7,7 +7,7 @@ const cachePrefix = "yibiyihua:" + scope + ":";
 const cacheName = cachePrefix + "v1";
 const indexURL = new URL("index.html", scope).href;
 const assets = [
-  "index.html", "app.js", "style.css", "manifest.webmanifest",
+  "index.html", "app.js", "style.css", "style-v3.css", "manifest.webmanifest",
   "icons/icon-192.png", "icons/icon-512.png", "data/buckets.js", "data/ARPHICPL.TXT",
   ...self.hanziStrokeBuckets.map(bucket => "data/" + bucket + ".js"),
 ].map(path => new URL(path, scope).href);
