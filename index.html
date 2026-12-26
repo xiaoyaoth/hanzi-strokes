@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f6ef">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="一笔一画">
+  <title>一笔一画 · 汉字笔顺</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+  <script src="data/buckets.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main class="page-width">
+    <div class="workspace">
+      <section class="card sentence-card" aria-label="待练习的句子">
+        <div class="input-wrap">
+          <textarea id="sentence" rows="2" spellcheck="false" aria-label="输入一句话" placeholder="输入一句话">春风吹，花儿开。</textarea>
+          <button type="button" class="clear-button" id="clear" aria-label="清空句子" title="清空句子">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <div class="picker">
+          <div class="characters" id="characters" role="group" aria-label="选择汉字"></div>
+          <p class="picker-hint" id="picker-hint" hidden></p>
+        </div>
+      </section>
+
+      <section class="card drawing-card" aria-label="笔顺动画">
+        <div class="paper" id="paper">
+          <svg class="grid-lines" viewBox="0 0 320 320" aria-hidden="true">
+            <rect class="grid-border" x="15" y="15" width="290" height="290" rx="2"/>
+            <path class="grid-cross" d="M160 15v290M15 160h290"/>
+          </svg>
+          <svg class="glyph" id="glyph" viewBox="0 0 1024 1024" aria-hidden="true"></svg>
+          <span class="paper-hint" id="paper-hint" aria-hidden="true"></span>
+        </div>
+
+        <div class="progress" aria-hidden="true">
+          <p id="stroke-label">选一个字开始</p>
+          <div class="progress-track"><div id="progress-fill"></div></div>
+        </div>
+        <p class="visually-hidden" id="announcement" role="status"></p>
+
+        <div class="controls">
+          <div class="play-controls">
+            <button type="button" id="play" class="primary" disabled>
+              <svg id="play-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14m6-14v14"/></svg>
+              <span id="play-label">暂停</span>
+            </button>
+            <select id="speed" aria-label="播放速度">
+              <option value="2">2 倍速</option>
+              <option value="1">1 倍速</option>
+              <option value="0.6">慢速</option>
+            </select>
+          </div>
+          <div class="step-controls">
+            <button type="button" id="next-group" class="secondary" disabled>下一组</button>
+            <button type="button" id="next-character" class="secondary" disabled>下一个字</button>
+          </div>
+        </div>
+        <div class="play-settings">
+          <div class="loop-control">
+            <label class="visually-hidden" for="loop-size">循环笔数</label>
+            <input type="range" id="loop-size" min="0" max="4" step="1" value="4" aria-valuetext="整个字">
+            <div class="loop-ticks" id="loop-ticks" role="group" aria-label="点选循环笔数">
+              <button type="button" aria-label="每 3 笔" aria-pressed="false">3</button>
+              <button type="button" aria-label="每 4 笔" aria-pressed="false">4</button>
+              <button type="button" aria-label="每 5 笔" aria-pressed="false">5</button>
+              <button type="button" aria-label="每 6 笔" aria-pressed="false">6</button>
+              <button type="button" aria-pressed="true">整个字</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <footer>笔顺数据来自 <a href="https://github.com/chanind/hanzi-writer-data">Hanzi Writer Data</a><span aria-hidden="true"> · </span><a href="data/ARPHICPL.TXT">数据许可</a></footer>
+  </main>
+</body>
+</html>

@@ -1,0 +1,417 @@
+"use strict";
+
+// Keep the shared script compatible with the app's iOS 9 WebView.
+function byId(id) { return document.getElementById(id); }
+
+function setHidden(element, hidden) {
+  if (hidden) element.setAttribute("hidden", "");
+  else element.removeAttribute("hidden");
+}
+
+var sentence = byId("sentence");
+var characters = byId("characters");
+var glyph = byId("glyph");
+var progressFill = byId("progress-fill");
+var playButton = byId("play");
+var nextGroup = byId("next-group");
+var nextCharacter = byId("next-character");
+var loopSize = byId("loop-size");
+var loopTicks = byId("loop-ticks").children;
+var loopSizes = [3, 4, 5, 6, 0];
+var speed = byId("speed");
+var data = Object.create(null);
+var bucketLoads = Object.create(null);
+window.hanziStrokeData = data;
+
+var composing = false;
+var renderedSentence = null;
+var selectedIndex = -1;
+var selectedButton = null;
+var characterButtons = [];
+var selectionVersion = 0;
+var groupSize = 0;
+var loopTouch = null;
+var drawing = null;
+var frame = 0;
+
+function codePoint(character) {
+  if (character.length === 1) return character.charCodeAt(0);
+  return 0x10000 + ((character.charCodeAt(0) - 0xd800) << 10) + character.charCodeAt(1) - 0xdc00;
+}
+
+function isHanzi(character) {
+  var code = codePoint(character);
+  return code === 0x3007
+    || (code >= 0x2e80 && code <= 0x2eff)
+    || (code >= 0x3400 && code <= 0x4dbf)
+    || (code >= 0x4e00 && code <= 0x9fff)
+    || (code >= 0xf900 && code <= 0xfaff)
+    || (code >= 0x20000 && code <= 0x2ffff)
+    || (code >= 0x30000 && code <= 0x323af);
+}
+
+function loadCharacter(character, loaded, failed) {
+  var bucket = codePoint(character) >> 10;
+  if (window.hanziStrokeBuckets.indexOf(bucket) === -1) {
+    loaded(null);
+    return;
+  }
+  if (data[bucket]) {
+    loaded(data[bucket][character]);
+    return;
+  }
+
+  var request = { character: character, loaded: loaded, failed: failed };
+  if (bucketLoads[bucket]) {
+    bucketLoads[bucket].push(request);
+    return;
+  }
+  bucketLoads[bucket] = [request];
+  var script = document.createElement("script");
+  script.src = "./data/" + bucket + ".js";
+  function finish() {
+    var waiting = bucketLoads[bucket];
+    delete bucketLoads[bucket];
+    script.parentNode.removeChild(script);
+    waiting.forEach(function (item) {
+      if (data[bucket]) item.loaded(data[bucket][item.character]);
+      else item.failed();
+    });
+  }
+  script.onload = finish;
+  script.onerror = finish;
+  document.head.appendChild(script);
+}
+
+function svgElement(name, attributes, parent) {
+  var element = document.createElementNS("http://www.w3.org/2000/svg", name);
+  Object.keys(attributes).forEach(function (key) { element.setAttribute(key, attributes[key]); });
+  parent.appendChild(element);
+  return element;
+}
+
+function createDrawing(record) {
+  var definitions = svgElement("defs", {}, glyph);
+  // The data's y-axis runs upward, with its top edge at y = 900.
+  var outline = svgElement("g", { transform: "translate(0 900) scale(1 -1)", class: "outline" }, glyph);
+  var ink = svgElement("g", { transform: "translate(0 900) scale(1 -1)" }, glyph);
+  var strokes = record.strokes.map(function (path, index) {
+    svgElement("path", { d: path }, outline);
+    var clipId = "stroke-clip-" + index;
+    var clip = svgElement("clipPath", { id: clipId }, definitions);
+    svgElement("path", { d: path }, clip);
+    var group = svgElement("g", { visibility: "hidden" }, ink);
+    var complete = svgElement("path", { d: path, class: "ink", visibility: "hidden" }, group);
+    var trace = svgElement("path", {
+      d: "M" + record.medians[index].map(function (point) { return point.join(" "); }).join("L"),
+      "clip-path": "url(#" + clipId + ")",
+      fill: "none",
+      class: "tracing",
+      "stroke-width": 200,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+    }, group);
+    var length = trace.getTotalLength();
+    var dashLength = length + 100;
+    trace.setAttribute("stroke-dasharray", dashLength + " " + dashLength);
+    return { group: group, complete: complete, trace: trace, dashLength: dashLength,
+      duration: Math.min(780, 190 + length * 0.73) };
+  });
+
+  return {
+    strokes: strokes,
+    start: 0,
+    end: strokes.length,
+    index: 0,
+    elapsed: 0,
+    lastTime: null,
+    paintedIndex: -1,
+    running: false,
+  };
+}
+
+function cancelFrame() {
+  if (frame) cancelAnimationFrame(frame);
+  frame = 0;
+}
+
+function clearDrawing() {
+  cancelFrame();
+  drawing = null;
+  glyph.textContent = "";
+  progressFill.style.transform = "scaleX(0)";
+  updateControls();
+}
+
+function updateLoopSize() {
+  var index = Number(loopSize.value);
+  var nextSize = loopSizes[index];
+  loopSize.setAttribute("aria-valuetext", nextSize ? "每 " + nextSize + " 笔循环" : "整个字");
+  for (var position = 0; position < loopTicks.length; position += 1) {
+    loopTicks[position].setAttribute("aria-pressed", String(position === index));
+  }
+  if (groupSize === nextSize) return;
+  groupSize = nextSize;
+  if (drawing) playGroup(0);
+}
+
+function chooseLoopSize(index) {
+  loopSize.value = String(index);
+  updateLoopSize();
+}
+
+function tapLoopTrack(clientX) {
+  var track = loopSize.getBoundingClientRect();
+  // The thumb's center stops half a thumb width from either end of the input.
+  var thumbRadius = 11;
+  var steps = loopSizes.length - 1;
+  var fraction = (clientX - track.left - thumbRadius) / (track.width - 2 * thumbRadius);
+  chooseLoopSize(Math.round(Math.max(0, Math.min(1, fraction)) * steps));
+}
+
+function groupLabel() {
+  if (drawing.start + 1 === drawing.end) return "第 " + drawing.end + " 笔";
+  return "第 " + (drawing.start + 1) + "–" + drawing.end + " 笔";
+}
+
+function updateControls() {
+  var playing = Boolean(drawing && drawing.running);
+  playButton.disabled = !drawing;
+  nextGroup.disabled = !drawing || drawing.end === drawing.strokes.length;
+  nextCharacter.disabled = selectedIndex < 0 || selectedIndex + 1 >= characterButtons.length;
+  byId("play-label").textContent = playing || !drawing ? "暂停" : "继续";
+  byId("play-icon").querySelector("path").setAttribute("d", playing || !drawing ? "M9 5v14m6-14v14" : "m8 5 11 7-11 7Z");
+}
+
+function paint() {
+  var strokes = drawing.strokes;
+  var index = drawing.index;
+  var active = index < drawing.end ? strokes[index] : null;
+  if (drawing.paintedIndex !== index) {
+    strokes.forEach(function (stroke, position) {
+      stroke.group.setAttribute("visibility", position < index || (active && position === index) ? "visible" : "hidden");
+      stroke.complete.setAttribute("visibility", position < index ? "visible" : "hidden");
+      stroke.trace.style.display = active && position === index ? "" : "none";
+    });
+    byId("stroke-label").textContent = active
+      ? "第 " + (index + 1) + " / " + strokes.length + " 笔"
+      : (groupSize ? groupLabel() : "共 " + strokes.length + " 笔");
+    drawing.paintedIndex = index;
+  }
+
+  var fraction = active ? drawing.elapsed / active.duration : 0;
+  if (active) {
+    active.trace.style.opacity = fraction === 0 ? "0" : "1";
+    active.trace.setAttribute("stroke-dashoffset", (1 - fraction) * active.dashLength);
+  }
+  progressFill.style.transform = "scaleX(" + ((index - drawing.start + fraction) / (drawing.end - drawing.start)) + ")";
+}
+
+function animate(time) {
+  var lastTime = drawing.lastTime;
+  // Limit catch-up after a background tab becomes visible again.
+  if (lastTime !== null) drawing.elapsed += Math.min(time - lastTime, 50) * Number(speed.value);
+  drawing.lastTime = time;
+
+  var stroke = drawing.index < drawing.end ? drawing.strokes[drawing.index] : null;
+  var duration = stroke ? stroke.duration : 1050;
+  if (drawing.elapsed >= duration) {
+    drawing.elapsed -= duration;
+    drawing.index = stroke ? drawing.index + 1 : drawing.start;
+  }
+  paint();
+  frame = requestAnimationFrame(animate);
+}
+
+function setPlaying(playing) {
+  cancelFrame();
+  drawing.running = playing;
+  drawing.lastTime = null;
+  if (playing) frame = requestAnimationFrame(animate);
+  updateControls();
+}
+
+function playGroup(start) {
+  var count = drawing.strokes.length;
+  drawing.start = start;
+  drawing.end = groupSize ? Math.min(start + groupSize, count) : count;
+  drawing.index = start;
+  drawing.elapsed = 0;
+  drawing.paintedIndex = -1;
+  paint();
+  setPlaying(true);
+  byId("announcement").textContent = "「" + selectedButton.textContent + "」，"
+    + (groupSize ? "循环" + groupLabel() : "共 " + count + " 笔");
+}
+
+function selectCharacter(button, index) {
+  var version = ++selectionVersion;
+  if (selectedButton) selectedButton.setAttribute("aria-pressed", "false");
+  selectedButton = button;
+  selectedIndex = index;
+  clearDrawing();
+  var hint = byId("paper-hint");
+  var label = byId("stroke-label");
+  var announcement = byId("announcement");
+  hint.textContent = "";
+
+  if (!button) {
+    label.textContent = "选一个字开始";
+    announcement.textContent = "";
+    return;
+  }
+
+  button.setAttribute("aria-pressed", "true");
+  var character = button.textContent;
+  label.textContent = "正在准备笔顺…";
+  announcement.textContent = "";
+  function failed() {
+    if (version !== selectionVersion) return;
+    clearDrawing();
+    hint.textContent = character;
+    label.textContent = "笔顺加载失败，再点一次试试";
+    announcement.textContent = label.textContent;
+  }
+
+  loadCharacter(character, function (record) {
+    if (version !== selectionVersion) return;
+    if (!record) {
+      hint.textContent = character;
+      label.textContent = "这个字暂时没有笔顺数据";
+      announcement.textContent = "「" + character + "」暂时没有笔顺数据";
+      return;
+    }
+
+    try {
+      drawing = createDrawing(record);
+      playGroup(0);
+    } catch (error) {
+      failed();
+    }
+  }, failed);
+}
+
+function advanceCharacter() {
+  var index = selectedIndex + 1;
+  var button = characterButtons[index];
+  if (!button) return;
+  selectCharacter(button, index);
+
+  // Reveal the selected tile in its own row without scrolling the page.
+  var row = characters.getBoundingClientRect();
+  var tile = button.getBoundingClientRect();
+  if (tile.right > row.right) characters.scrollLeft += tile.right - row.right + 3;
+  else if (tile.left < row.left) characters.scrollLeft += tile.left - row.left - 3;
+}
+
+function renderSentence() {
+  var value = sentence.value;
+  if (renderedSentence === value) return;
+  renderedSentence = value;
+  setHidden(byId("clear"), value.length === 0);
+  var previousCharacter = selectedButton && selectedButton.textContent;
+  var choices = [];
+  var tiles = document.createDocumentFragment();
+
+  // Match surrogate pairs together to keep supplementary ideographs clickable.
+  var units = value.match(/[\ud800-\udbff][\udc00-\udfff]|[\s\S]/g) || [];
+  units.forEach(function (character) {
+    if (!isHanzi(character)) {
+      if (!character.trim()) return;
+      var text = document.createElement("span");
+      text.className = "other-text";
+      text.textContent = character;
+      tiles.appendChild(text);
+      return;
+    }
+    var button = document.createElement("button");
+    button.type = "button";
+    button.className = "character";
+    button.textContent = character;
+    button.setAttribute("aria-pressed", "false");
+    var index = choices.length;
+    choices.push(button);
+    button.addEventListener("click", function () {
+      selectCharacter(button, index);
+    });
+    tiles.appendChild(button);
+  });
+
+  var hint = byId("picker-hint");
+  setHidden(hint, choices.length > 0);
+  if (!choices.length) {
+    hint.textContent = value.trim() ? "句子里还没有汉字。" : "输入后，汉字会出现在这里。";
+  }
+  characters.textContent = "";
+  if (choices.length) characters.appendChild(tiles);
+  characterButtons = choices;
+
+  var index = selectedIndex;
+  if (!choices[index] || choices[index].textContent !== previousCharacter) {
+    index = 0;
+    for (var position = 0; position < choices.length; position += 1) {
+      if (choices[position].textContent === previousCharacter) {
+        index = position;
+        break;
+      }
+    }
+  }
+
+  var next = choices[index];
+  if (next && next.textContent === previousCharacter && selectedButton) {
+    selectedButton = next;
+    selectedIndex = index;
+    next.setAttribute("aria-pressed", "true");
+    updateControls();
+  } else {
+    selectCharacter(next, next ? index : -1);
+  }
+}
+
+sentence.addEventListener("compositionstart", function () { composing = true; });
+sentence.addEventListener("compositionend", function () {
+  composing = false;
+  renderSentence();
+});
+sentence.addEventListener("input", function (event) {
+  if (!composing && !event.isComposing) renderSentence();
+});
+byId("clear").addEventListener("click", function () {
+  sentence.value = "";
+  renderSentence();
+  sentence.focus();
+});
+loopSize.addEventListener("input", updateLoopSize);
+loopSize.addEventListener("change", updateLoopSize);
+loopSize.addEventListener("click", function (event) {
+  if (event.detail) tapLoopTrack(event.clientX);
+});
+// Older WebKit may accept a native drag but ignore a tap outside the thumb.
+loopSize.addEventListener("touchstart", function (event) {
+  loopTouch = event.touches.length === 1 ? event.touches[0] : null;
+});
+loopSize.addEventListener("touchend", function (event) {
+  var start = loopTouch;
+  var end = event.changedTouches[0];
+  loopTouch = null;
+  if (!start || start.identifier !== end.identifier ||
+      Math.abs(end.clientX - start.clientX) > 8 || Math.abs(end.clientY - start.clientY) > 8) return;
+  if (event.cancelable) event.preventDefault();
+  tapLoopTrack(end.clientX);
+});
+loopSize.addEventListener("touchcancel", function () { loopTouch = null; });
+Array.prototype.forEach.call(loopTicks, function (button, index) {
+  button.addEventListener("click", function () { chooseLoopSize(index); });
+});
+playButton.addEventListener("click", function () { setPlaying(!drawing.running); });
+nextGroup.addEventListener("click", function () { playGroup(drawing.end); });
+nextCharacter.addEventListener("click", advanceCharacter);
+
+updateLoopSize();
+renderSentence();
+
+if (location.protocol !== "file:" && "serviceWorker" in navigator) {
+  navigator.serviceWorker.register("./sw.js").catch(function (error) {
+    console.warn("离线缓存暂时无法启用。", error);
+  });
+}
