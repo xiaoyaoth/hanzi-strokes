@@ -4,7 +4,7 @@ importScripts("./data/buckets.js");
 
 const scope = self.registration.scope;
 const cachePrefix = "yibiyihua:" + scope + ":";
-const cacheName = cachePrefix + "v2";
+const cacheName = cachePrefix + "v3";
 const indexURL = new URL("index.html", scope).href;
 const assets = [
   "index.html", "app.js", "style-v3.css", "manifest.webmanifest",
@@ -16,7 +16,7 @@ const precached = new Set(assets);
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(cacheName).then(cache =>
     cache.addAll(assets.map(url => new Request(url, { cache: "reload" })))
-  ));
+  ).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", event => {

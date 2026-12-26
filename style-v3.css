@@ -134,11 +134,12 @@ button svg {
 .drawing-card {
   background: var(--sage);
   border-color: #dae2d6;
+  padding-left: 12px;
+  padding-right: 12px;
 }
 
 .paper {
   position: relative;
-  max-width: 430px;
   width: 100%;
   aspect-ratio: 1;
   margin: 0 auto;
@@ -151,7 +152,7 @@ button svg {
 .grid-lines { display: block; width: 100%; height: auto; }
 .grid-border { fill: none; stroke: #be8874; stroke-width: 1.1; }
 .grid-cross { fill: none; stroke: #c69b87; stroke-width: .85; stroke-dasharray: 4 5; }
-.glyph { position: absolute; width: 81%; height: 81%; left: 9.5%; top: 9.5%; }
+.glyph { position: absolute; width: 85%; height: 85%; left: 7.5%; top: 7.5%; }
 .outline { fill: #e8dfd0; }
 .ink { fill: var(--ink); }
 .tracing { stroke: var(--clay); }
@@ -166,7 +167,6 @@ button svg {
 }
 
 .progress {
-  max-width: 430px;
   margin: 17px auto 0;
   color: var(--muted);
   text-align: center;
@@ -281,6 +281,7 @@ footer a { color: inherit; text-underline-offset: 3px; }
   .page-width { width: calc(100% - 32px); max-width: 520px; margin-top: 14px; }
   .workspace { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .card { padding: 17px; border-radius: 17px; }
+  .drawing-card { padding-left: 8px; padding-right: 8px; }
   .character { width: 44px; height: 46px; }
   textarea { min-height: 83px; }
 }
@@ -293,9 +294,7 @@ footer a { color: inherit; text-underline-offset: 3px; }
   .picker { margin-top: 6px; }
   .characters > * { margin-right: 5px; }
   .character { height: 44px; }
-  /* iPod 屏幕较窄，动画区尽量利用屏幕宽度 */
-  .drawing-card { padding: 5px; }
-  .paper, .progress { width: 90vw; max-width: none; }
+  .drawing-card { padding: 5px 4px; }
   .progress { margin-top: 8px; }
   .controls { justify-content: space-between; gap: 4px; margin-top: 8px; }
   .controls button, .controls select { height: 44px; padding: 0 6px; font-size: 13px; }
