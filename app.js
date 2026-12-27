@@ -438,7 +438,7 @@ function finishPaperSwipe(id, x, y) {
   var dx = x - swipe.x;
   var dy = y - swipe.y;
   if (Math.abs(dx) < 24 || Math.abs(dx) <= Math.abs(dy) * 1.2) return;
-  var direction = dx < 0 ? -1 : 1;
+  var direction = dx < 0 ? 1 : -1;
   if (groupSize) stepGroup(direction);
   else stepCharacter(direction);
 }
