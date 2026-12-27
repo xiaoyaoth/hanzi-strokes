@@ -140,6 +140,9 @@ button svg {
 
 .paper {
   position: relative;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
   touch-action: pan-y pinch-zoom;
   width: 100%;
   aspect-ratio: 1;
@@ -150,6 +153,7 @@ button svg {
   box-shadow: 0 4px 0 #dedfd1, 0 10px 21px #23382914;
 }
 
+.paper > * { pointer-events: none; }
 .grid-lines { display: block; width: 100%; height: auto; }
 .grid-border { fill: none; stroke: #be8874; stroke-width: 1.1; }
 .grid-cross { fill: none; stroke: #c69b87; stroke-width: .85; stroke-dasharray: 4 5; }

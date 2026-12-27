@@ -415,40 +415,80 @@ playButton.addEventListener("click", function () { setPlaying(!drawing.running);
 nextGroup.addEventListener("click", function () { stepGroup(1); });
 nextCharacter.addEventListener("click", function () { stepCharacter(1); });
 
-paper.addEventListener("touchstart", function (event) {
-  paperSwipe = event.touches.length === 1
-    ? { start: event.touches[0], horizontal: null }
-    : null;
-});
-paper.addEventListener("touchmove", function (event) {
-  if (!paperSwipe) return;
-  var touch = event.touches[0];
-  if (event.touches.length !== 1 || touch.identifier !== paperSwipe.start.identifier) {
-    paperSwipe = null;
-    return;
+function startPaperSwipe(id, x, y) {
+  paperSwipe = { id: id, x: x, y: y, axis: null };
+}
+
+function trackPaperSwipe(id, x, y) {
+  if (!paperSwipe || paperSwipe.id !== id) return false;
+  if (!paperSwipe.axis) {
+    var dx = Math.abs(x - paperSwipe.x);
+    var dy = Math.abs(y - paperSwipe.y);
+    if (dx >= 6 && dx > dy * 1.2) paperSwipe.axis = "horizontal";
+    else if (dy >= 10 && dy >= dx) paperSwipe.axis = "vertical";
   }
-  var x = Math.abs(touch.clientX - paperSwipe.start.clientX);
-  var y = Math.abs(touch.clientY - paperSwipe.start.clientY);
-  if (paperSwipe.horizontal === null && Math.max(x, y) >= 10) {
-    paperSwipe.horizontal = x > y * 1.3;
-  }
-  // Older WebKit may ignore touch-action. Only cancel a horizontal drag.
-  if (paperSwipe.horizontal && event.cancelable) event.preventDefault();
-}, { passive: false });
-paper.addEventListener("touchend", function (event) {
+  return paperSwipe.axis === "horizontal";
+}
+
+function finishPaperSwipe(id, x, y) {
   var swipe = paperSwipe;
+  if (!swipe || swipe.id !== id) return;
   paperSwipe = null;
-  var touch = event.changedTouches[0];
-  if (!swipe || swipe.horizontal === false || event.touches.length ||
-      !touch || touch.identifier !== swipe.start.identifier) return;
-  var x = touch.clientX - swipe.start.clientX;
-  var y = touch.clientY - swipe.start.clientY;
-  if (Math.abs(x) < 36 || Math.abs(x) <= Math.abs(y) * 1.3) return;
-  var direction = x < 0 ? -1 : 1;
+  if (swipe.axis === "vertical") return;
+  var dx = x - swipe.x;
+  var dy = y - swipe.y;
+  if (Math.abs(dx) < 24 || Math.abs(dx) <= Math.abs(dy) * 1.2) return;
+  var direction = dx < 0 ? -1 : 1;
   if (groupSize) stepGroup(direction);
   else stepCharacter(direction);
-});
-paper.addEventListener("touchcancel", function () { paperSwipe = null; });
+}
+
+if (window.PointerEvent) {
+  paper.addEventListener("pointerdown", function (event) {
+    if (!event.isPrimary) {
+      paperSwipe = null;
+      return;
+    }
+    if (event.button !== 0) return;
+    startPaperSwipe(event.pointerId, event.clientX, event.clientY);
+    paper.setPointerCapture(event.pointerId);
+  });
+  paper.addEventListener("pointermove", function (event) {
+    trackPaperSwipe(event.pointerId, event.clientX, event.clientY);
+  });
+  paper.addEventListener("pointerup", function (event) {
+    finishPaperSwipe(event.pointerId, event.clientX, event.clientY);
+  });
+  paper.addEventListener("lostpointercapture", function (event) {
+    if (paperSwipe && paperSwipe.id === event.pointerId) paperSwipe = null;
+  });
+} else {
+  // iOS 9 WebKit has touch events but no Pointer Events or touch-action pan-y.
+  paper.addEventListener("touchstart", function (event) {
+    paperSwipe = null;
+    if (event.touches.length !== 1) return;
+    var touch = event.touches[0];
+    startPaperSwipe(touch.identifier, touch.clientX, touch.clientY);
+  });
+  paper.addEventListener("touchmove", function (event) {
+    if (event.touches.length !== 1) {
+      paperSwipe = null;
+      return;
+    }
+    var touch = event.touches[0];
+    if (trackPaperSwipe(touch.identifier, touch.clientX, touch.clientY) && event.cancelable) {
+      event.preventDefault();
+    }
+  }, { passive: false });
+  paper.addEventListener("touchend", function (event) {
+    if (!event.touches.length && event.changedTouches.length === 1) {
+      var touch = event.changedTouches[0];
+      finishPaperSwipe(touch.identifier, touch.clientX, touch.clientY);
+    }
+    paperSwipe = null;
+  });
+  paper.addEventListener("touchcancel", function () { paperSwipe = null; });
+}
 
 updateLoopSize();
 renderSentence();
