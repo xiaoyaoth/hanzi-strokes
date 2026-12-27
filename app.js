@@ -293,12 +293,14 @@ function selectCharacter(button, index) {
   }, failed);
 }
 
-function advanceGroup() {
-  if (!nextGroup.disabled) playGroup(drawing.end);
+function stepGroup(direction) {
+  if (!drawing || !groupSize) return;
+  var start = drawing.start + direction * groupSize;
+  if (start >= 0 && start < drawing.strokes.length) playGroup(start);
 }
 
-function advanceCharacter() {
-  var index = selectedIndex + 1;
+function stepCharacter(direction) {
+  var index = selectedIndex + direction;
   var button = characterButtons[index];
   if (!button) return;
   selectCharacter(button, index);
@@ -410,8 +412,8 @@ Array.prototype.forEach.call(loopTicks, function (button, index) {
   button.addEventListener("click", function () { chooseLoopSize(index); });
 });
 playButton.addEventListener("click", function () { setPlaying(!drawing.running); });
-nextGroup.addEventListener("click", advanceGroup);
-nextCharacter.addEventListener("click", advanceCharacter);
+nextGroup.addEventListener("click", function () { stepGroup(1); });
+nextCharacter.addEventListener("click", function () { stepCharacter(1); });
 
 paper.addEventListener("touchstart", function (event) {
   paperSwipe = event.touches.length === 1
@@ -442,8 +444,9 @@ paper.addEventListener("touchend", function (event) {
   var x = touch.clientX - swipe.start.clientX;
   var y = touch.clientY - swipe.start.clientY;
   if (Math.abs(x) < 36 || Math.abs(x) <= Math.abs(y) * 1.3) return;
-  if (x < 0) advanceCharacter();
-  else advanceGroup();
+  var direction = x < 0 ? -1 : 1;
+  if (groupSize) stepGroup(direction);
+  else stepCharacter(direction);
 });
 paper.addEventListener("touchcancel", function () { paperSwipe = null; });
 
