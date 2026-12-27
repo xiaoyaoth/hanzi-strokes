@@ -10,6 +10,7 @@ function setHidden(element, hidden) {
 
 var sentence = byId("sentence");
 var characters = byId("characters");
+var paper = byId("paper");
 var glyph = byId("glyph");
 var progressFill = byId("progress-fill");
 var playButton = byId("play");
@@ -31,6 +32,7 @@ var characterButtons = [];
 var selectionVersion = 0;
 var groupSize = 0;
 var loopTouch = null;
+var paperSwipe = null;
 var drawing = null;
 var frame = 0;
 
@@ -291,6 +293,10 @@ function selectCharacter(button, index) {
   }, failed);
 }
 
+function advanceGroup() {
+  if (!nextGroup.disabled) playGroup(drawing.end);
+}
+
 function advanceCharacter() {
   var index = selectedIndex + 1;
   var button = characterButtons[index];
@@ -404,8 +410,42 @@ Array.prototype.forEach.call(loopTicks, function (button, index) {
   button.addEventListener("click", function () { chooseLoopSize(index); });
 });
 playButton.addEventListener("click", function () { setPlaying(!drawing.running); });
-nextGroup.addEventListener("click", function () { playGroup(drawing.end); });
+nextGroup.addEventListener("click", advanceGroup);
 nextCharacter.addEventListener("click", advanceCharacter);
+
+paper.addEventListener("touchstart", function (event) {
+  paperSwipe = event.touches.length === 1
+    ? { start: event.touches[0], horizontal: null }
+    : null;
+});
+paper.addEventListener("touchmove", function (event) {
+  if (!paperSwipe) return;
+  var touch = event.touches[0];
+  if (event.touches.length !== 1 || touch.identifier !== paperSwipe.start.identifier) {
+    paperSwipe = null;
+    return;
+  }
+  var x = Math.abs(touch.clientX - paperSwipe.start.clientX);
+  var y = Math.abs(touch.clientY - paperSwipe.start.clientY);
+  if (paperSwipe.horizontal === null && Math.max(x, y) >= 10) {
+    paperSwipe.horizontal = x > y * 1.3;
+  }
+  // Older WebKit may ignore touch-action. Only cancel a horizontal drag.
+  if (paperSwipe.horizontal && event.cancelable) event.preventDefault();
+}, { passive: false });
+paper.addEventListener("touchend", function (event) {
+  var swipe = paperSwipe;
+  paperSwipe = null;
+  var touch = event.changedTouches[0];
+  if (!swipe || swipe.horizontal === false || event.touches.length ||
+      !touch || touch.identifier !== swipe.start.identifier) return;
+  var x = touch.clientX - swipe.start.clientX;
+  var y = touch.clientY - swipe.start.clientY;
+  if (Math.abs(x) < 36 || Math.abs(x) <= Math.abs(y) * 1.3) return;
+  if (x < 0) advanceCharacter();
+  else advanceGroup();
+});
+paper.addEventListener("touchcancel", function () { paperSwipe = null; });
 
 updateLoopSize();
 renderSentence();

@@ -140,6 +140,7 @@ button svg {
 
 .paper {
   position: relative;
+  touch-action: pan-y pinch-zoom;
   width: 100%;
   aspect-ratio: 1;
   margin: 0 auto;
