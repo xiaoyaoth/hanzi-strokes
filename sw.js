@@ -4,7 +4,7 @@ importScripts("./data/buckets.js");
 
 const scope = self.registration.scope;
 const cachePrefix = "yibiyihua:" + scope + ":";
-const cacheName = cachePrefix + "v7";
+const cacheName = cachePrefix + "v8";
 const indexURL = new URL("index.html", scope).href;
 const assets = [
   "index.html", "app.js", "style-v3.css", "manifest.webmanifest",

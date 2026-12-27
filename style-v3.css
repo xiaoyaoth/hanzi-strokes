@@ -144,6 +144,7 @@ button svg {
   -webkit-user-select: none;
   user-select: none;
   touch-action: pan-y pinch-zoom;
+  overflow: hidden;
   width: 100%;
   aspect-ratio: 1;
   margin: 0 auto;
@@ -157,6 +158,7 @@ button svg {
 .grid-lines { display: block; width: 100%; height: auto; }
 .grid-border { fill: none; stroke: #be8874; stroke-width: 1.1; }
 .grid-cross { fill: none; stroke: #c69b87; stroke-width: .85; stroke-dasharray: 4 5; }
+.glyph-layer { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
 .glyph { position: absolute; width: 85%; height: 85%; left: 7.5%; top: 7.5%; }
 .outline { fill: #e8dfd0; }
 .ink { fill: var(--ink); }

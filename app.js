@@ -11,7 +11,9 @@ function setHidden(element, hidden) {
 var sentence = byId("sentence");
 var characters = byId("characters");
 var paper = byId("paper");
+var glyphLayer = byId("glyph-layer");
 var glyph = byId("glyph");
+var paperHint = byId("paper-hint");
 var progressFill = byId("progress-fill");
 var playButton = byId("play");
 var nextGroup = byId("next-group");
@@ -35,6 +37,8 @@ var loopTouch = null;
 var paperSwipe = null;
 var drawing = null;
 var frame = 0;
+var leavingGlyph = null;
+var slideFrame = 0;
 
 function codePoint(character) {
   if (character.length === 1) return character.charCodeAt(0);
@@ -92,14 +96,14 @@ function svgElement(name, attributes, parent) {
   return element;
 }
 
-function createDrawing(record) {
+function createDrawing(record, version) {
   var definitions = svgElement("defs", {}, glyph);
   // The data's y-axis runs upward, with its top edge at y = 900.
   var outline = svgElement("g", { transform: "translate(0 900) scale(1 -1)", class: "outline" }, glyph);
   var ink = svgElement("g", { transform: "translate(0 900) scale(1 -1)" }, glyph);
   var strokes = record.strokes.map(function (path, index) {
     svgElement("path", { d: path }, outline);
-    var clipId = "stroke-clip-" + index;
+    var clipId = "stroke-clip-" + version + "-" + index;
     var clip = svgElement("clipPath", { id: clipId }, definitions);
     svgElement("path", { d: path }, clip);
     var group = svgElement("g", { visibility: "hidden" }, ink);
@@ -212,7 +216,7 @@ function paint() {
 function animate(time) {
   var lastTime = drawing.lastTime;
   // Limit catch-up after a background tab becomes visible again.
-  if (lastTime !== null) drawing.elapsed += Math.min(time - lastTime, 50) * Number(speed.value);
+  if (lastTime !== null && !slideFrame) drawing.elapsed += Math.min(time - lastTime, 50) * Number(speed.value);
   drawing.lastTime = time;
 
   var stroke = drawing.index < drawing.end ? drawing.strokes[drawing.index] : null;
@@ -246,16 +250,64 @@ function playGroup(start) {
     + (groupSize ? "循环" + groupLabel() : "共 " + count + " 笔");
 }
 
+function clearCharacterSlide() {
+  if (slideFrame) cancelAnimationFrame(slideFrame);
+  slideFrame = 0;
+  if (leavingGlyph) {
+    paper.removeChild(leavingGlyph);
+    leavingGlyph = null;
+  }
+  if (glyphLayer) glyphLayer.style.transform = "";
+}
+
+function prepareCharacterSlide(direction) {
+  if (!glyphLayer || !direction ||
+      (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) {
+    clearCharacterSlide();
+    return;
+  }
+  // Keep the last visible glyph if the previous selection is still loading.
+  if (!glyph.firstChild && !paperHint.textContent) return;
+  clearCharacterSlide();
+  leavingGlyph = glyphLayer.cloneNode(true);
+  leavingGlyph.removeAttribute("id");
+  leavingGlyph.firstElementChild.removeAttribute("id");
+  leavingGlyph.lastElementChild.removeAttribute("id");
+  paper.insertBefore(leavingGlyph, glyphLayer);
+}
+
+function startCharacterSlide(direction) {
+  if (!leavingGlyph) return;
+  var started = null;
+  var offset = 100 * direction;
+  glyphLayer.style.transform = "translateX(" + offset + "%)";
+  function slide(time) {
+    if (started === null) started = time;
+    var fraction = Math.min((time - started) / 230, 1);
+    if (fraction === 1) {
+      clearCharacterSlide();
+      return;
+    }
+    var remaining = Math.pow(1 - fraction, 3);
+    glyphLayer.style.transform = "translateX(" + offset * remaining + "%)";
+    leavingGlyph.style.transform = "translateX(" + offset * (remaining - 1) + "%)";
+    slideFrame = requestAnimationFrame(slide);
+  }
+  slideFrame = requestAnimationFrame(slide);
+}
+
 function selectCharacter(button, index) {
+  var step = index - selectedIndex;
+  var direction = button && selectedButton && step ? (step < 0 ? -1 : 1) : 0;
+  prepareCharacterSlide(direction);
   var version = ++selectionVersion;
   if (selectedButton) selectedButton.setAttribute("aria-pressed", "false");
   selectedButton = button;
   selectedIndex = index;
   clearDrawing();
-  var hint = byId("paper-hint");
   var label = byId("stroke-label");
   var announcement = byId("announcement");
-  hint.textContent = "";
+  paperHint.textContent = "";
 
   if (!button) {
     label.textContent = "选一个字开始";
@@ -270,23 +322,26 @@ function selectCharacter(button, index) {
   function failed() {
     if (version !== selectionVersion) return;
     clearDrawing();
-    hint.textContent = character;
+    paperHint.textContent = character;
     label.textContent = "笔顺加载失败，再点一次试试";
     announcement.textContent = label.textContent;
+    startCharacterSlide(direction);
   }
 
   loadCharacter(character, function (record) {
     if (version !== selectionVersion) return;
     if (!record) {
-      hint.textContent = character;
+      paperHint.textContent = character;
       label.textContent = "这个字暂时没有笔顺数据";
       announcement.textContent = "「" + character + "」暂时没有笔顺数据";
+      startCharacterSlide(direction);
       return;
     }
 
     try {
-      drawing = createDrawing(record);
+      drawing = createDrawing(record, version);
       playGroup(0);
+      startCharacterSlide(direction);
     } catch (error) {
       failed();
     }
